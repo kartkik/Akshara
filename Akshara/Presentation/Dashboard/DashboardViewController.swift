@@ -223,7 +223,7 @@ nonisolated enum DashboardItem: Hashable, Sendable {
                 cell.configure(with: BookCardView.ViewModel(
                     title: book.title,
                     author: book.author,
-                    coverImageName: book.coverImageName
+                    coverImageName: book.coverImageName ?? ""
                 ))
                 return cell
             }
@@ -274,13 +274,29 @@ nonisolated enum DashboardItem: Hashable, Sendable {
         snapshot.appendItems(categoryItems, toSection: categorySectionID)
 
         // 3. Book sections per genre
-        let sections = Book.sections(for: selectedGenre)
+        let repository = LocalFileRepository()
+        let allBooks = (try? repository.fetchAllBooks()) ?? []
+        let genres: [Genre] = Genre.allCases.filter { $0 != .all }
+        
+        let sections = genres.compactMap { genre -> BookSection? in
+            let booksInGenre: [Book]
+            if selectedGenre == .all {
+                booksInGenre = allBooks.filter { $0.genre == genre }
+            } else {
+                guard genre == selectedGenre else { return nil }
+                booksInGenre = allBooks.filter { $0.genre == genre }
+            }
+            guard !booksInGenre.isEmpty else { return nil }
+            return BookSection(genre: genre, books: booksInGenre)
+        }
+        
         for section in sections {
             let sectionID = bookSectionID(for: section.genre)
             snapshot.appendSections([sectionID])
             let bookItems = section.books.map { DashboardItem.book($0) }
             snapshot.appendItems(bookItems, toSection: sectionID)
         }
+
 
         dataSource.apply(snapshot, animatingDifferences: animated)
     }
@@ -316,12 +332,16 @@ extension DashboardViewController: UICollectionViewDelegate {
 
 extension DashboardViewController: AudioImportCoordinatorDelegate {
     func audioImportCoordinator(_ coordinator: AudioImportCoordinator, url: URL) {
-        do{
-            var localURL = try importCoordinator.execute(url: url)
-        }catch{
-            
-            print("error")
+        Task{
+            do{
+                _  = try await importCoordinator.execute(url: url)
+                applySnapshot()
+            }catch{
+                
+                print("error")
+            }
         }
+     
     }
     
     func audioImportCoordinatorDidCancel(_ coordinator: AudioImportCoordinator) {
